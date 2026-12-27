@@ -126,7 +126,7 @@
     var pos = [dist * cp * sy, dist * sp, dist * cp * cy];
     var fl = Math.hypot(pos[0], pos[1], pos[2]);
     var fwd = [-pos[0] / fl, -pos[1] / fl, -pos[2] / fl];
-    var rx = fwd[2], ry = 0, rz = -fwd[0];           // cross(fwd, worldUp)
+    var rx = -fwd[2], ry = 0, rz = fwd[0];           // cross(fwd, worldUp): screen right
     var rl = Math.hypot(rx, ry, rz) || 1;
     var right = [rx / rl, ry / rl, rz / rl];
     var up = [right[1] * fwd[2] - right[2] * fwd[1],
