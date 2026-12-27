@@ -205,38 +205,63 @@ vec3 nebula(vec3 d) {
   return c * m * 0.16;
 }
 
-// Emission (rgb) and opacity (a) of the accretion disk at a point on the plane y = 0
-vec4 accretionDisk(vec3 p, float t) {
+// Blackbody colour for a temperature in kelvin (fitted Planck approximation, sRGB)
+vec3 blackbody(float T) {
+  float t = clamp(T, 1000.0, 40000.0) / 100.0;
+  float r = t <= 66.0 ? 1.0 : clamp(1.292936 * pow(t - 60.0, -0.1332047), 0.0, 1.0);
+  float g = t <= 66.0
+    ? clamp(0.3900816 * log(t) - 0.6318414, 0.0, 1.0)
+    : clamp(1.129890 * pow(t - 60.0, -0.0755148), 0.0, 1.0);
+  float b = t >= 66.0 ? 1.0 : (t <= 19.0 ? 0.0 : clamp(0.5432068 * log(t - 10.0) - 1.1962541, 0.0, 1.0));
+  return vec3(r, g, b);
+}
+
+// Turbulence density at a given rotation phase (rigid rotation of the pattern)
+float diskDensity(vec2 xz, float phase, float t) {
+  float ca = cos(phase);
+  float sa = sin(phase);
+  vec2 q = vec2(xz.x * ca + xz.y * sa, -xz.x * sa + xz.y * ca);
+  vec2 w = vec2(fbm(q * 0.8 + vec2(0.0, t * 0.04)), fbm(q * 0.8 + vec2(5.2, 1.3)));
+  return fbm(q * 1.9 + 1.4 * w + vec2(t * 0.06, 0.0));
+}
+
+// Emission (rgb) and opacity (a) of the accretion disk at a point on the plane y = 0.
+// vd is the ray direction at the crossing, used for Doppler beaming.
+vec4 accretionDisk(vec3 p, float t, vec3 vd) {
   float r = length(p.xz);
   if (r < RIN || r > ROUT) return vec4(0.0);
 
   float x = (r - RIN) / (ROUT - RIN);          // 0 at inner edge, 1 at outer edge
   float omega = 0.6 / pow(r, 1.5);             // Keplerian: inner orbits move faster
-  float a = omega * t;                         // differential rotation per radius
-  float ca = cos(a);
-  float sa = sin(a);
-  vec2 q = vec2(p.x * ca + p.z * sa, -p.x * sa + p.z * ca);
 
-  // Domain-warped turbulence gives a slow fluid-like flow
-  vec2 w = vec2(fbm(q * 0.8 + vec2(0.0, t * 0.04)), fbm(q * 0.8 + vec2(5.2, 1.3)));
-  float n = fbm(q * 1.9 + 1.4 * w + vec2(t * 0.06, 0.0));
-  float bands = 0.5 + 0.5 * sin(r * 5.0 - t * 1.4);     // low frequency: no moiré at reduced resolution
+  // Cyclic turbulence: two copies of the pattern, each reset every CYC seconds.
+  // Each copy fades out right before it resets, so the winding never builds up.
+  const float CYC = 12.0;
+  float f0 = fract(t / CYC);
+  float f1 = fract(t / CYC + 0.5);
+  float nA = diskDensity(p.xz, omega * f0 * CYC, t);
+  float nB = diskDensity(p.xz, omega * f1 * CYC, t);
+  float blend = abs(2.0 * f0 - 1.0);
+  float n = mix(nA, nB, blend);
 
+  float bands = 0.5 + 0.5 * sin(r * 5.0 - t * 1.4);   // low frequency: no moiré at reduced resolution
   float dens = smoothstep(0.28, 0.92, n + 0.05 * bands * (1.0 - x));
   dens *= smoothstep(0.0, 0.06, x) * smoothstep(1.0, 0.6, x);
 
-  // Temperature: hottest at the inner edge
-  float T = pow(1.0 - x, 1.4);
-  vec3 hot   = vec3(1.00, 0.95, 0.82);         // white-gold
-  vec3 mid   = vec3(1.00, 0.47, 0.12);         // energy orange  #FF791F
-  vec3 outer = vec3(0.47, 0.34, 1.00);         // cosmic violet  #7957FF
-  vec3 col = mix(outer, mid, smoothstep(0.0, 0.6, T));
-  col = mix(col, hot, smoothstep(0.75, 1.0, T));
+  // Blackbody colour: hottest at the inner edge, T ∝ r^(-3/4)
+  float tempK = 4200.0 * pow(RIN / r, 0.75);
+  vec3 col = blackbody(tempK);
+  vec3 violet = vec3(0.47, 0.34, 1.00);         // cosmic violet #7957FF
+  col = mix(col, violet, smoothstep(0.6, 1.0, x) * 0.5);
 
-  // Relativistic beaming: the approaching side shines brighter
+  // Doppler beaming: the side moving toward us is brighter (D^3)
   vec3 tang = normalize(vec3(-p.z, 0.0, p.x));
-  float beam = pow(clamp(0.55 - 0.45 * tang.z, 0.05, 1.5), 2.6);
+  float beta = min(0.9 * 0.5 / sqrt(r), 0.5);   // orbital speed as a fraction of c, v ∝ 1/√r
+  float cosT = dot(tang, -normalize(vd));       // photons travel along -vd toward the observer
+  float D = 1.0 / max(1.0 - beta * cosT, 0.2);
+  float beam = clamp(pow(D, 3.0), 0.3, 3.0);
 
+  float T = pow(1.0 - x, 1.4);
   float flicker = 0.94 + 0.06 * sin(t * 6.3 + r * 4.0 + n * 6.0);
   float emit = dens * (0.6 + 2.6 * T) * beam * flicker;
   return vec4(col * emit, dens);
@@ -293,7 +318,7 @@ void main() {
     if (pOld.y * p.y < 0.0) {
       float s = pOld.y / (pOld.y - p.y);
       vec3 pd = mix(pOld, p, s);
-      vec4 dk = accretionDisk(pd, t);
+      vec4 dk = accretionDisk(pd, t, v);
       acc += trans * dk.rgb;
       trans *= 1.0 - dk.a * 0.85;
     }
