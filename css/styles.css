@@ -192,12 +192,12 @@ a {
 }
 
 .logo-img {
-  height: clamp(48px, 4.6vw, 68px);
+  height: clamp(28px, 2.4vw, 36px);
   width: auto;
 }
 
 .footer-logo {
-  height: 56px;
+  height: 40px;
   width: auto;
 }
 
@@ -431,7 +431,7 @@ a {
 
 .service-icon {
   width: 44px;
-  height: 56px;
+  height: 40px;
   margin: 28px 0;
   color: var(--orange);
   transition: transform 0.5s var(--ease);
