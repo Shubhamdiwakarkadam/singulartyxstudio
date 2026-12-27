@@ -152,8 +152,8 @@
         for (var i = 0; i < state.samples.length; i++) { sum += state.samples[i]; }
         var avg = sum / state.samples.length;
         state.samples.length = 0;
-        if (avg > 26 && state.quality > 0.5) {
-          state.quality = Math.max(0.5, state.quality - 0.1);
+        if (avg > 26 && state.quality > 0.75) {
+          state.quality = Math.max(0.75, state.quality - 0.1);
           layout();
         }
       }
